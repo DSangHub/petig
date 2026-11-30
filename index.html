@@ -1235,8 +1235,13 @@
 <h2 id="groupTitle" class="text-2xl font-black mb-3">PetIG profiles and groups</h2>
 <p id="groupStatus" role="status"></p>
 <form id="groupAuth">
-<label>Email<input name="email" type="email" required></label>
-<label>Password<input name="password" type="password" minlength="6" required></label>
+<label>Username <span class="text-sm text-slate-500">(for new accounts)</span><input name="username" type="text" maxlength="60" autocomplete="nickname"></label>
+<label>Email<input name="email" type="email" autocomplete="email" required></label>
+<label for="groupPassword">Password</label>
+<div style="position:relative">
+<input id="groupPassword" name="password" type="password" minlength="6" autocomplete="current-password" style="padding-right:3.5rem" required>
+<button id="groupPasswordEye" type="button" aria-label="Show password" aria-controls="groupPassword" aria-pressed="false" style="position:absolute;right:4px;top:0;margin:0;padding:10px;background:transparent;color:#6b21a8"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+</div>
 <button name="action" value="login">Sign in</button><button name="action" value="signup" class="secondary">Create account</button>
 </form>
 <div id="groupAccount" hidden>
@@ -1322,7 +1327,12 @@
   }
 
   async function refresh() {
-    const [profile] = await rows('profiles');
+    let [profile] = await rows('profiles');
+    const signupName = session.user.user_metadata?.display_name;
+    if (!profile && typeof signupName === 'string' && signupName.trim()) {
+      await save('profiles', { user_id: session.user.id, display_name: signupName.trim().slice(0, 60) }, true);
+      [profile] = await rows('profiles');
+    }
     get('groupTools').hidden = !profile;
     if (!profile) return;
     const fields = get('groupProfile').elements;
@@ -1392,9 +1402,24 @@
     })));
   }
 
+  get('groupPasswordEye').addEventListener('click', () => {
+    const field = get('groupPassword');
+    const visible = field.type === 'password';
+    field.type = visible ? 'text' : 'password';
+    get('groupPasswordEye').setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+    get('groupPasswordEye').setAttribute('aria-pressed', String(visible));
+    get('groupPasswordEye').firstElementChild.className = visible ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+  });
   form('groupAuth', async (credentials, submitter) => {
     const signup = submitter?.value === 'signup';
-    const response = await request('/auth/v1/' + (signup ? 'signup' : 'token?grant_type=password'), credentials);
+    const username = credentials.username.trim();
+    if (signup && !username) {
+      get('groupAuth').elements.username.focus();
+      throw new Error('Enter a username to create your account.');
+    }
+    const payload = { email: credentials.email, password: credentials.password };
+    if (signup) payload.data = { display_name: username };
+    const response = await request('/auth/v1/' + (signup ? 'signup' : 'token?grant_type=password'), payload);
     get('groupAuth').elements.password.value = '';
     if (!response.access_token) return 'Check your email to confirm your account, then return here to sign in.';
     session = response;
