@@ -1,0 +1,49 @@
+const searches = new Map([
+  ['general', 'veterinary clinic'], ['emergency', 'emergency veterinary hospital'],
+  ['exotic', 'avian or reptile exotic animal veterinarian']
+]);
+module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  const { type, place, lat, lng, language } = req.body ?? {};
+  const category = searches.get(type);
+  const gps = Number.isFinite(lat) && Math.abs(lat) <= 90 &&
+    Number.isFinite(lng) && Math.abs(lng) <= 180;
+  const area = typeof place === 'string' ? place.trim() : '';
+  if (!category || area.length > 100 || (!area && !gps)) {
+    return res.status(400).json({ error: 'Select a clinic type and location' });
+  }
+  const key = process.env.GOOGLE_PLACES_API_KEY;
+  if (!key) return res.status(503).json({ error: 'Clinic search unavailable' });
+  const body = {
+    textQuery: area ? category + ' near ' + area : category,
+    pageSize: 3, rankPreference: 'DISTANCE', languageCode: language === 'es' ? 'es' : 'en'
+  };
+  if (!area) body.locationBias = { circle: { center: { latitude: lat, longitude: lng }, radius: 40000 } };
+  try {
+    const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'X-Goog-Api-Key': key,
+        'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.regularOpeningHours.openNow,places.googleMapsUri,places.location,places.attributions'
+      },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(6000)
+    });
+    if (!response.ok) {
+      console.error('Places search failed with status', response.status);
+      return res.status(502).json({ error: 'Clinic search unavailable' });
+    }
+    const data = await response.json();
+    const clinics = (data.places ?? []).map(p => ({
+      name: p.displayName?.text, address: p.formattedAddress, phone: p.nationalPhoneNumber,
+      open: p.regularOpeningHours?.openNow, maps: p.googleMapsUri, location: p.location,
+      attributions: p.attributions
+    }));
+    return res.status(200).json({ clinics });
+  } catch {
+    return res.status(502).json({ error: 'Clinic search unavailable' });
+  }
+};
