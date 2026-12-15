@@ -1632,6 +1632,13 @@
             <p id="pet-help-location-status" role="status" class="text-slate-700"></p>
             <label id="pet-help-place-label" for="pet-help-place" class="block mt-2"></label>
             <input id="pet-help-place" maxlength="100" class="w-full rounded-lg border border-slate-300 p-2">
+            <label id="pet-help-type-label" for="pet-help-type" class="block mt-2">Clinic type</label>
+            <select id="pet-help-type" class="w-full rounded-lg border border-slate-300 p-2">
+                <option value="general">General vet</option><option value="emergency">Emergency vet</option><option value="exotic">Bird or reptile vet</option>
+            </select>
+            <button id="pet-help-search" type="submit" class="mt-2 rounded-lg bg-orange-600 px-3 py-2 font-bold text-white">Search clinics</button>
+            <ul id="pet-help-results" class="mt-3 space-y-2"></ul>
+            <p id="pet-help-attribution" hidden class="mt-2 text-xs text-slate-600" translate="no">Google Maps</p>
             <a id="pet-help-map" target="_blank" rel="noopener noreferrer" class="mt-2 inline-block font-bold underline"></a>
         </form>
         <a id="pet-help-source" class="mt-3 inline-block text-sm underline" href="https://avma.org/resources/pet-owners/emergencycare/13-animal-emergencies-require-immediate-veterinary-consultation-andor-care">Veterinary emergency guide</a>
@@ -1686,23 +1693,117 @@
     const locate = get('locate');
     const place = get('place');
     let coordinates = '';
+    let clinics = [];
+    let lookup = 0;
+    const kind = get('type');
+    const find = get('search');
+    const resultList = get('results');
+    const labels = {
+        en: { type: 'Clinic type', kinds: ['General vet', 'Emergency vet', 'Bird or reptile vet'], search: 'Search clinics', searching: 'Searching for clinics…', empty: 'No clinics found. Try another city or ZIP code.', failed: 'Clinic search unavailable. Try the Google Maps link below.', missing: 'Use your location or enter a city or ZIP code.', ready: 'Call to confirm hours and that the clinic sees your type of pet.', open: 'Listed as open', closed: 'Listed as closed', call: 'Call', directions: 'Directions' },
+        es: { type: 'Tipo de clínica', kinds: ['Veterinario general', 'Urgencias veterinarias', 'Veterinario de aves o reptiles'], search: 'Buscar clínicas', searching: 'Buscando clínicas…', empty: 'No se encontraron clínicas. Prueba otra ciudad o código postal.', failed: 'Búsqueda no disponible. Prueba el enlace de Google Maps.', missing: 'Usa tu ubicación o ingresa una ciudad o código postal.', ready: 'Llama para confirmar el horario y si atienden a tu tipo de mascota.', open: 'Figura como abierta', closed: 'Figura como cerrada', call: 'Llamar', directions: 'Cómo llegar' }
+    };
+
+    function renderClinics(words) {
+        resultList.replaceChildren();
+        get('attribution').hidden = !clinics.length;
+        for (const clinic of clinics) {
+            const item = document.createElement('li');
+            item.className = 'rounded-lg border border-slate-200 p-2';
+            const title = document.createElement('strong');
+            title.textContent = clinic.name;
+            const address = document.createElement('p');
+            address.textContent = clinic.address;
+            item.append(title, address);
+            if (typeof clinic.open === 'boolean') {
+                const hours = document.createElement('p');
+                hours.textContent = clinic.open ? words.open : words.closed;
+                item.append(hours);
+            }
+            const phone = clinic.phone?.replace(/[^+0-9]/g, '');
+            if (phone) {
+                const call = document.createElement('a');
+                call.href = 'tel:' + phone;
+                call.textContent = words.call;
+                call.className = 'mr-3 underline';
+                item.append(call);
+            }
+            if (clinic.maps?.startsWith('https://maps.google.com/') || clinic.maps?.startsWith('https://www.google.com/maps')) {
+                const directions = document.createElement('a');
+                directions.href = clinic.maps;
+                directions.target = '_blank';
+                directions.rel = 'noopener noreferrer';
+                directions.textContent = words.directions;
+                directions.className = 'underline';
+                item.append(directions);
+            }
+            for (const source of clinic.attributions ?? []) {
+                const credit = document.createElement('span');
+                credit.className = 'block text-xs';
+                credit.textContent = source.provider;
+                item.append(credit);
+            }
+            resultList.append(item);
+        }
+    }
+
+    async function searchClinics() {
+        const current = ++lookup;
+        const area = place.value.trim();
+        clinics = [];
+        if (!area && !coordinates) {
+            locationStatus = 'missing';
+            renderVetSearch();
+            return;
+        }
+        locationStatus = 'searching';
+        renderVetSearch();
+        const [lat, lng] = coordinates ? coordinates.split(',').map(Number) : [];
+        try {
+            const response = await fetch('/api/vet-search', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type: kind.value, place: area, lat, lng, language: document.documentElement.lang })
+            });
+            if (!response.ok) throw new Error('Clinic search unavailable');
+            const data = await response.json();
+            if (current !== lookup) return;
+            clinics = data.clinics;
+            locationStatus = clinics.length ? 'ready' : 'empty';
+        } catch {
+            if (current !== lookup) return;
+            locationStatus = 'failed';
+        }
+        renderVetSearch();
+    }
     let locationStatus = '';
 
     function renderVetSearch() {
         const words = vetCopy[document.documentElement.lang] ?? vetCopy.en;
+        const clinicWords = labels[document.documentElement.lang] ?? labels.en;
+        get('type-label').textContent = clinicWords.type;
+        [...kind.options].forEach((option, index) => { option.textContent = clinicWords.kinds[index]; });
+        find.textContent = clinicWords.search;
         locate.textContent = words.locate;
+        renderClinics(clinicWords);
         get('place-label').textContent = words.place;
         map.textContent = words.maps;
-        get('location-status').textContent = words[locationStatus] ?? '';
+        get('location-status').textContent = clinicWords[locationStatus] ?? words[locationStatus] ?? '';
         const area = place.value.trim() || coordinates;
-        const query = words.query + ' ' + (area || (words === vetCopy.es ? 'mí' : 'me'));
+        const prefix = kind.value === 'general' ? words.query : clinicWords.kinds[kind.selectedIndex];
+        const query = prefix + ' ' + (area || (words === vetCopy.es ? 'mí' : 'me'));
         map.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
     }
 
-    place.addEventListener('input', renderVetSearch);
+    function resetClinicSearch() {
+        lookup++;
+        clinics = [];
+        locationStatus = '';
+        renderVetSearch();
+    }
+    place.addEventListener('input', resetClinicSearch);
+    kind.addEventListener('change', resetClinicSearch);
     get('vet-form').addEventListener('submit', event => {
         event.preventDefault();
-        map.click();
+        searchClinics();
     });
     locate.addEventListener('click', () => {
         if (!navigator.geolocation) {
@@ -1717,8 +1818,7 @@
             coordinates = coords.latitude.toFixed(3) + ',' + coords.longitude.toFixed(3);
             place.value = '';
             locate.disabled = false;
-            locationStatus = 'found';
-            renderVetSearch();
+            searchClinics();
         }, () => {
             coordinates = '';
             locate.disabled = false;
