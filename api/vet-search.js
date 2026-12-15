@@ -35,10 +35,9 @@ module.exports = async function handler(req, res) {
     if (!response.ok) {
       const details = await response.json().catch(() => ({}));
       const reason = details.error?.details?.find(item => item.reason)?.reason;
-      const reasons = ['SERVICE_DISABLED', 'BILLING_DISABLED', 'API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_HTTP_REFERRER_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED'];
       return res.status(502).json({
         error: 'Clinic search unavailable',
-        reason: reasons.includes(reason) ? reason : (details.error?.status ?? 'UPSTREAM_ERROR')
+        reason: /^[A-Z_]{1,64}$/.test(reason ?? '') ? reason : (details.error?.status ?? 'UPSTREAM_ERROR')
       });
     }
     const data = await response.json();
