@@ -28,18 +28,23 @@ module.exports = async function handler(req, res) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json', 'X-Goog-Api-Key': key,
-        'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.regularOpeningHours.openNow,places.googleMapsUri,places.location,places.attributions'
+        'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.currentOpeningHours.openNow,places.googleMapsUri,places.location,places.attributions'
       },
       body: JSON.stringify(body), signal: AbortSignal.timeout(6000)
     });
     if (!response.ok) {
-      console.error('Places search failed with status', response.status);
-      return res.status(502).json({ error: 'Clinic search unavailable' });
+      const details = await response.json().catch(() => ({}));
+      const reason = details.error?.details?.find(item => item.reason)?.reason;
+      const reasons = ['SERVICE_DISABLED', 'BILLING_DISABLED', 'API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_HTTP_REFERRER_BLOCKED', 'API_KEY_IP_ADDRESS_BLOCKED'];
+      return res.status(502).json({
+        error: 'Clinic search unavailable',
+        reason: reasons.includes(reason) ? reason : (details.error?.status ?? 'UPSTREAM_ERROR')
+      });
     }
     const data = await response.json();
     const clinics = (data.places ?? []).map(p => ({
       name: p.displayName?.text, address: p.formattedAddress, phone: p.nationalPhoneNumber,
-      open: p.regularOpeningHours?.openNow, maps: p.googleMapsUri, location: p.location,
+      open: p.currentOpeningHours?.openNow, maps: p.googleMapsUri, location: p.location,
       attributions: p.attributions
     }));
     return res.status(200).json({ clinics });
