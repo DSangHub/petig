@@ -1627,6 +1627,13 @@
             <button type="button" data-topic="vomiting">Vomiting</button>
         </div>
         <p id="pet-help-answer" role="status" class="mt-3 text-sm text-slate-800"></p>
+        <form id="pet-help-vet-form" class="mt-4 border-t border-slate-200 pt-3 text-sm">
+            <button type="button" id="pet-help-locate" class="mb-2 w-full rounded-lg bg-orange-600 p-2 font-bold text-white"></button>
+            <p id="pet-help-location-status" role="status" class="text-slate-700"></p>
+            <label id="pet-help-place-label" for="pet-help-place" class="block mt-2"></label>
+            <input id="pet-help-place" maxlength="100" class="w-full rounded-lg border border-slate-300 p-2">
+            <a id="pet-help-map" target="_blank" rel="noopener noreferrer" class="mt-2 inline-block font-bold underline"></a>
+        </form>
         <a id="pet-help-source" class="mt-3 inline-block text-sm underline" href="https://avma.org/resources/pet-owners/emergencycare/13-animal-emergencies-require-immediate-veterinary-consultation-andor-care">Veterinary emergency guide</a>
     </div>
 </details>
@@ -1655,12 +1662,78 @@
             observations: ['cuándo empezó el cambio y con qué frecuencia lo notas', 'si ha cambiado su forma de comer, beber o ir al baño', 'si hubo cambios recientes en su comida o rutina']
         }
     };
+    const vetCopy = {
+    "en": {
+        "locate": "Find a veterinarian near you",
+        "place": "Or enter a city or ZIP code",
+        "maps": "View veterinarians on Google Maps",
+        "locating": "Getting your location…",
+        "found": "Location found. Open the map to see nearby veterinarians.",
+        "unavailable": "Location unavailable. Enter a city or ZIP code below.",
+        "query": "veterinarian near"
+    },
+    "es": {
+        "locate": "Busca un veterinario cerca de ti",
+        "place": "O ingresa una ciudad o código postal",
+        "maps": "Ver veterinarios en Google Maps",
+        "locating": "Buscando tu ubicación…",
+        "found": "Ubicación encontrada. Abre el mapa para ver veterinarios cercanos.",
+        "unavailable": "Ubicación no disponible. Ingresa una ciudad o código postal.",
+        "query": "veterinario cerca de"
+    }
+};
+    const map = get('map');
+    const locate = get('locate');
+    const place = get('place');
+    let coordinates = '';
+    let locationStatus = '';
+
+    function renderVetSearch() {
+        const words = vetCopy[document.documentElement.lang] ?? vetCopy.en;
+        locate.textContent = words.locate;
+        get('place-label').textContent = words.place;
+        map.textContent = words.maps;
+        get('location-status').textContent = words[locationStatus] ?? '';
+        const area = place.value.trim() || coordinates;
+        const query = words.query + ' ' + (area || (words === vetCopy.es ? 'mí' : 'me'));
+        map.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
+    }
+
+    place.addEventListener('input', renderVetSearch);
+    get('vet-form').addEventListener('submit', event => {
+        event.preventDefault();
+        map.click();
+    });
+    locate.addEventListener('click', () => {
+        if (!navigator.geolocation) {
+            locationStatus = 'unavailable';
+            renderVetSearch();
+            return;
+        }
+        locate.disabled = true;
+        locationStatus = 'locating';
+        renderVetSearch();
+        navigator.geolocation.getCurrentPosition(({ coords }) => {
+            coordinates = coords.latitude.toFixed(3) + ',' + coords.longitude.toFixed(3);
+            place.value = '';
+            locate.disabled = false;
+            locationStatus = 'found';
+            renderVetSearch();
+        }, () => {
+            coordinates = '';
+            locate.disabled = false;
+            locationStatus = 'unavailable';
+            renderVetSearch();
+        }, { timeout: 8000, maximumAge: 60000 });
+    });
+
     const buttons = [...get('topics').querySelectorAll('button')];
     const fallback = [1, 2, 0, 0];
     let selected = -1;
     let observation = 0;
     let requestNumber = 0;
     function render() {
+        renderVetSearch();
         const words = copy[document.documentElement.lang] ?? copy.en;
         get('title').textContent = words.title;
         get('notice').textContent = words.notice;
