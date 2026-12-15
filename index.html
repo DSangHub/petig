@@ -1600,7 +1600,9 @@
         if (element.hasAttribute(attribute)) update(element, attribute, () => element.getAttribute(attribute), value => element.setAttribute(attribute, value));
       }
     });
-    document.documentElement.lang = language;
+    if (document.documentElement.lang !== language) {
+      document.documentElement.lang = language;
+    }
     document.title = language === 'es' ? 'PetIG.app · Juegos y calificaciones para mascotas' : 'PetIG.app - Pet Intelligence & Owner Grades (Petigree)';
     control.value = language;
     observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'placeholder'] });
